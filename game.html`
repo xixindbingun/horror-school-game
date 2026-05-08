@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>废弃旧校舍｜细思极恐长篇剧情</title>
+<style>
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  font-family: "微软雅黑", sans-serif;
+}
+body {
+  background: #000;
+  overflow: hidden;
+}
+
+/* 开始主界面 */
+#startUI {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background: linear-gradient(#050508, #101018);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+#startUI h1 {
+  color: #a9a9c0;
+  font-size: 36px;
+  letter-spacing: 6px;
+  margin-bottom: 60px;
+  text-shadow: 0 0 15px #666;
+}
+.menuBtn {
+  width: 200px;
+  padding: 15px 0;
+  margin: 12px 0;
+  background: #1a1a2a;
+  border: 1px solid #555;
+  color: #ccc;
+  font-size: 17px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: 0.3s;
+}
+.menuBtn:hover {
+  background: #2c2c40;
+  border-color: #888;
+}
+
+/* 游戏画布 */
+#gameCanvas {
+  width: 100vw;
+  height: 100vh;
+  display: none;
+}
+
+/* 顶部退出按钮 */
+#gameExit {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  padding: 10px 18px;
+  background: rgba(20,20,30,0.7);
+  color: #bbb;
+  border: 1px solid #444;
+  border-radius: 8px;
+  font-size: 15px;
+  z-index: 999;
+  display: none;
+  cursor: pointer;
+}
+
+/* 剧情对话框 */
+#storyDialog {
+  position: fixed;
+  bottom: 150px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 92%;
+  background: rgba(0,0,0,0.88);
+  color: #e2e2e8;
+  padding: 20px;
+  border-radius: 12px;
+  font-size: 16px;
+  line-height: 1.9;
+  text-align: center;
+  display: none;
+  z-index: 998;
+}
+
+/* 选项按钮组 */
+#choicePanel {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  gap: 18px;
+  z-index: 998;
+}
+.choiceBtn {
+  padding: 12px 26px;
+  background: #222233;
+  color: #ddd;
+  border: 1px solid #555;
+  border-radius: 8px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.choiceBtn:hover {
+  background: #333348;
+}
+</style>
+</head>
+<body>
+
+<!-- 开始界面 -->
+<div id="startUI">
+  <h1>废弃旧校舍</h1>
+  <button class="menuBtn" id="btnStart">开始游戏</button>
+  <button class="menuBtn" id="btnQuit">退出游戏</button>
+</div>
+
+<!-- 游戏画布 -->
+<canvas id="gameCanvas"></canvas>
+
+<!-- 游戏内退出 -->
+<div id="gameExit">返回主菜单</div>
+
+<!-- 剧情对话 -->
+<div id="storyDialog"></div>
+
+<!-- 选项面板 -->
+<div id="choicePanel">
+  <button class="choiceBtn" id="optLeft">选项一</button>
+  <button class="choiceBtn" id="optRight">选项二</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ===== DOM元素 =====
+const startUI = document.getElementById('startUI');
+const gameCanvas = document.getElementById('gameCanvas');
+const gameExit = document.getElementById('gameExit');
+const storyDialog = document.getElementById('storyDialog');
+const choicePanel = document.getElementById('choicePanel');
+const optLeft = document.getElementById('optLeft');
+const optRight = document.getElementById('optRight');
+const btnStart = document.getElementById('btnStart');
+const btnQuit = document.getElementById('btnQuit');
+
+// ===== 菜单逻辑 =====
+btnStart.onclick = function(){
+  startUI.style.display = 'none';
+  gameCanvas.style.display = 'block';
+  gameExit.style.display = 'block';
+  initFullGame();
+};
+
+btnQuit.onclick = function(){
+  alert('已退出游戏');
+};
+
+gameExit.onclick = function(){
+  startUI.style.display = 'flex';
+  gameCanvas.style.display = 'none';
+  gameExit.style.display = 'none';
+  storyDialog.style.display = 'none';
+  choicePanel.style.display = 'none';
+};
+
+// ===== 全局游戏变量 =====
+let scene, camera, renderer;
+let moveForward = false, moveBackward = false;
+let moveLeft = false, moveRight = false;
+let yaw = 0, pitch = 0;
+const playerSpeed = 0.11;
+let storyLock = false;
+let currentStage = 0;
+
+// ===== 超长剧情文案 多章节 =====
+const storyContent = [
+  "你醒来时，身处早已废弃多年的旧校舍。整栋楼死寂无声，只有老旧灯管偶尔发出滋滋的电流声，空气阴冷潮湿，像被什么东西死死裹住。",
+  "你走到一间尘封的空教室门口，门窗全部封死，黑板上不知被谁用白粉笔写满了细碎小字，字迹歪歪扭扭，像是慌乱中匆忙写下。",
+  "教室角落堆着一堆旧课本，最上面一本摊开着，页面泛黄发脆，空白处写着一行字：别走楼梯三楼，那里住着没毕业的人。",
+  "走廊转角有一面老式落地镜，镜面蒙着一层灰。你凑近想擦干净看清自己，却发现镜子里的人影，动作比你慢半拍。",
+  "你踏上老旧楼梯，每走一步台阶都会发出咯吱异响。明明只有你一个人，身后却始终跟着一阵轻微的、同步的脚步声。",
+  "三楼走廊尽头有一间紧锁的储物间，门缝里透出微弱的白光。靠近时，你隐约听见里面有人在低声重复：终于有人来陪我了……",
+  "你发现墙上贴着一张泛黄的旧值日表，上面有你的名字，还有一行批注：你从来没有离开过这栋校舍。"
+];
+
+// ===== 对应每阶段选项文案 =====
+const opt1Text = [
+  "克制好奇心，原地冷静观察四周",
+  "不看黑板，立刻远离这间教室",
+  "合上书本，假装没看见警告",
+  "立刻后退，不敢再看镜子",
+  "停下脚步，不敢继续往上走",
+  "后退离开，不去靠近储物间",
+  "假装没看见名字，转身走开"
+];
+const opt2Text = [
+  "鼓起勇气，往校舍深处继续探索",
+  "凑近黑板，仔细看清所有字迹",
+  "翻开更多书页，想找到更多线索",
+  "继续凑近，想盯着镜子看清楚",
+  "硬着头皮，继续往三楼走去",
+  "慢慢靠近门缝，想听清里面声音",
+  "盯着名字发呆，回想自己的来历"
+];
+
+// ===== 3D完整超大地图初始化 =====
+function initFullGame(){
+  // 场景基础
+  scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x080810, 5, 30);
+
+  camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 200);
+  renderer = new THREE.WebGLRenderer({canvas: gameCanvas, antialias: true});
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x040408);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  // 环境光
+  const ambientLight = new THREE.AmbientLight(0x2a2a3a, 0.45);
+  scene.add(ambientLight);
+
+  // 主氛围灯光 摇曳闪烁
+  const mainLight = new THREE.PointLight(0xb8a890, 1, 40);
+  mainLight.position.set(0, 3.5, 0);
+  mainLight.castShadow = true;
+  scene.add(mainLight);
+
+  // 地面
+  const floorGeo = new THREE.PlaneGeometry(55, 55);
+  const floorMat = new THREE.MeshStandardMaterial({color:0x1a1a28, roughness:0.9});
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  // 造墙壁通用方法
+  function createWall(x, z, width, height){
+    const wallGeo = new THREE.BoxGeometry(width, height, 0.4);
+    const wallMat = new THREE.MeshStandardMaterial({color:0x242438, roughness:0.85});
+    const wall = new THREE.Mesh(wallGeo, wallMat);
+    wall.position.set(x, height/2, z);
+    wall.castShadow = true;
+    scene.add(wall);
+  }
+
+  // 外围大围墙
+  createWall(0, -27, 55, 6);
+  createWall(0, 27, 55, 6);
+  createWall(-27, 0, 0.4, 6);
+  createWall(27, 0, 0.4, 6);
+
+  // 内部隔断 做出多房间、走廊、楼梯区域
+  createWall(-12, 0, 0.4, 6);
+  createWall(12, 0, 0.4, 6);
+  createWall(0, -12, 25, 6);
+  createWall(0, 12, 25, 6);
+
+  // ===== 剧情触发道具 全部代码建模 无需图片 =====
+  const triggerItems = [];
+
+  // 1. 教室黑板
+  const blackboard = new THREE.Mesh(
+    new THREE.BoxGeometry(6, 3.2, 0.3),
+    new THREE.MeshStandardMaterial({color:0x0f0f18})
+  );
+  blackboard.position.set(-18, 1.6, -10);
+  scene.add(blackboard);
+  triggerItems.push({mesh: blackboard, stage: 1});
+
+  // 2. 旧课本堆
+  const bookPile = new THREE.Mesh(
+    new THREE.BoxGeometry(2, 0.3, 1.5),
+    new THREE.MeshStandardMaterial({color:0x4b3b2f})
+  );
+  bookPile.position.set(-18, 0.15, 6);
+  scene.add(bookPile);
+  triggerItems.push({mesh: bookPile, stage: 2});
+
+  // 3. 落地镜
+  const oldMirror = new THREE.Mesh(
+    new THREE.BoxGeometry(3, 4, 0.25),
+    new THREE.MeshStandardMaterial({color:0x99aabb, transparent:true, opacity:0.55})
+  );
+  oldMirror.position.set(18, 2, -8);
+  scene.add(oldMirror);
+  triggerItems.push({mesh: oldMirror, stage: 3});
+
+  // 4. 楼梯模型
+  const stairs = new THREE.Mesh(
+    new THREE.BoxGeometry(4, 1.2, 3),
+    new THREE.MeshStandardMaterial({color:0x2c2c3c})
+  );
+  stairs.position.set(0, 0.6, 18);
+  scene.add(stairs);
+  triggerItems.push({mesh: stairs, stage: 4});
+
+  // 5. 三楼储物间门
+  const storeDoor = new THREE.Mesh(
+    new THREE.BoxGeometry(2.2, 4.5, 0.3),
+    new THREE.MeshStandardMaterial({color:0x3a3a4a})
+  );
+  storeDoor.position.set(0, 2.25, -25);
+  scene.add(storeDoor);
+  triggerItems.push({mesh: storeDoor, stage: 5});
+
+  // 6. 值日表墙
+  const noticeWall = new THREE.Mesh(
+    new THREE.BoxGeometry(4, 2.5, 0.2),
+    new THREE.MeshStandardMaterial({color:0x282838})
+  );
+  noticeWall.position.set(22, 1.25, 10);
+  scene.add(noticeWall);
+  triggerItems.push({mesh: noticeWall, stage: 6});
+
+  // 玩家初始位置
+  camera.position.set(0, 1.6, 22);
+
+  // ===== 键盘控制 =====
+  document.addEventListener('keydown', e => {
+    const key = e.key.toLowerCase();
+    if(key === 'w') moveForward = true;
+    if(key === 's') moveBackward = true;
+    if(key === 'a') moveLeft = true;
+    if(key === 'd') moveRight = true;
+  });
+  document.addEventListener('keyup', e => {
+    const key = e.key.toLowerCase();
+    if(key === 'w') moveForward = false;
+    if(key === 's') moveBackward = false;
+    if(key === 'a') moveLeft = false;
+    if(key === 'd') moveRight = false;
+  });
+
+  // ===== 鼠标视角 =====
+  document.addEventListener('mousemove', e => {
+    yaw += e.movementX * 0.0011;
+    pitch -= e.movementY * 0.0011;
+    pitch = Math.max(-0.85, Math.min(0.85, pitch));
+  });
+
+  // ===== 显示剧情+选项 =====
+  function showStory(index){
+    storyLock = true;
+    storyDialog.style.display = 'block';
+    storyDialog.innerText = storyContent[index];
+    choicePanel.style.display = 'flex';
+    optLeft.innerText = opt1Text[index];
+    optRight.innerText = opt2Text[index];
+  }
+
+  // 选项点击逻辑
+  optLeft.onclick = function(){
+    storyDialog.innerText = "你选择保守退缩，周围的阴冷感突然加重，仿佛有视线从暗处牢牢锁定着你……";
+    choicePanel.style.display = 'none';
+    setTimeout(()=>{
+      storyDialog.style.display = 'none';
+      storyLock = false;
+    }, 3000);
+  };
+  optRight.onclick = function(){
+    storyDialog.innerText = "你选择主动探索，校舍深处的异响变得更加清晰，好像有什么东西，正在慢慢向你靠近……";
+    choicePanel.style.display = 'none';
+    setTimeout(()=>{
+      storyDialog.style.display = 'none';
+      storyLock = false;
+    }, 3000);
+  };
+
+  // ===== 检测靠近触发剧情 =====
+  function checkTrigger(){
+    if(storyLock) return;
+    triggerItems.forEach(item => {
+      const dist = camera.position.distanceTo(item.mesh.position);
+      if(dist < 3.5 && currentStage < item.stage){
+        currentStage = item.stage;
+        showStory(item.stage - 1);
+      }
+    });
+  }
+
+  // ===== 游戏主循环 =====
+  function animateLoop(){
+    requestAnimationFrame(animateLoop);
+
+    // 灯光摇曳氛围
+    mainLight.intensity = 0.9 + Math.sin(Date.now() * 0.0006) * 0.25;
+
+    // 视角看向
+    const lookDir = new THREE.Vector3(Math.sin(yaw), pitch, Math.cos(yaw));
+    camera.lookAt(
+      camera.position.x + lookDir.x,
+      camera.position.y + lookDir.y,
+      camera.position.z + lookDir.z
+    );
+
+    // 移动向量
+    const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
+    const right = new THREE.Vector3(Math.sin(yaw + Math.PI/2), 0, Math.cos(yaw + Math.PI/2)).normalize();
+
+    if(moveForward) camera.position.add(forward.clone().multiplyScalar(playerSpeed));
+    if(moveBackward) camera.position.add(forward.clone().multiplyScalar(-playerSpeed));
+    if(moveLeft) camera.position.add(right.clone().multiplyScalar(playerSpeed));
+    if(moveRight) camera.position.add(right.clone().multiplyScalar(-playerSpeed));
+
+    // 边界防止走出地图
+    camera.position.x = Math.max(-26, Math.min(26, camera.position.x));
+    camera.position.z = Math.max(-26, Math.min(26, camera.position.z));
+
+    checkTrigger();
+    renderer.render(scene, camera);
+  }
+  animateLoop();
+
+  // 窗口适配
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+}
+</script>
+</body>
+</html>
